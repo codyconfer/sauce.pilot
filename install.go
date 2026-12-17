@@ -88,10 +88,9 @@ func installMachine(dir, repo, machine string) error {
 			return fmt.Errorf("missing or invalid sauce.nix checkout or machine %q: %w", machine, err)
 		}
 	}
-	systems := map[string]string{"amd64": "x86_64-linux", "arm64": "aarch64-linux"}
-	system, ok := systems[runtime.GOARCH]
-	if !ok {
-		return fmt.Errorf("unsupported NixOS architecture %s", runtime.GOARCH)
+	system, err := machineSystem(machine, runtime.GOARCH)
+	if err != nil {
+		return err
 	}
 
 	configPath := filepath.Join(dir, "configuration.nix")
@@ -153,6 +152,20 @@ func installMachine(dir, repo, machine string) error {
 		return errors.Join(err, os.Remove(flakePath), os.Remove(localPath))
 	}
 	return nil
+}
+
+func machineSystem(machine, arch string) (string, error) {
+	switch arch {
+	case "amd64":
+		return "x86_64-linux", nil
+	case "arm64":
+		if machine == "tyr" {
+			return "", errors.New("tyr requires x86_64-linux for Fleet Orbit")
+		}
+		return "aarch64-linux", nil
+	default:
+		return "", fmt.Errorf("unsupported NixOS architecture %s", arch)
+	}
 }
 
 func regularFile(path string) (os.FileInfo, error) {

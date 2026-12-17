@@ -27,7 +27,7 @@ var secretKeys = map[string]bool{
 	"FLEET_ENROLL_SECRET": true, "KOLIDE_ENROLL_SECRET": true,
 	"CODE_SERVER_HASHED_PASSWORD": true, "CODE_SERVER_PASSWORD": true,
 	"RESILIO_WEBUI_LOGIN": true, "RESILIO_WEBUI_PASSWORD_HASH": true,
-	"RESTIC_PASSWORD": true,
+	"STRATA_API_KEY": true, "RESTIC_PASSWORD": true,
 }
 
 func newSecretsCommand() *cobra.Command {
@@ -168,17 +168,22 @@ func secretPlan(host string, values map[string]string) ([]secretFile, error) {
 		add(persistent+"fleet-enroll-secret", []string{"FLEET_ENROLL_SECRET"}, "", "", false)
 		add("/etc/kolide-k2/secret", []string{"KOLIDE_ENROLL_SECRET"}, "", "", false)
 	case "odin", "vanir", "remote":
-		const hash, password = "CODE_SERVER_HASHED_PASSWORD", "CODE_SERVER_PASSWORD"
-		if values[hash] != "" && values[password] != "" {
-			return nil, fmt.Errorf("set at most one of %s or %s", hash, password)
+		if host != "vanir" {
+			const hash, password = "CODE_SERVER_HASHED_PASSWORD", "CODE_SERVER_PASSWORD"
+			if values[hash] != "" && values[password] != "" {
+				return nil, fmt.Errorf("set at most one of %s or %s", hash, password)
+			}
+			path := persistent + "code-server.env"
+			if host == "remote" {
+				path = "/run/secrets/sauce-code-server.env"
+			}
+			add(path, []string{hash, password}, "CODE_SERVER_", "", true)
 		}
-		path := persistent + "code-server.env"
-		if host == "remote" {
-			path = "/run/secrets/sauce-code-server.env"
-		}
-		add(path, []string{hash, password}, "CODE_SERVER_", "", true)
 		if host != "remote" {
 			add(persistent+"resilio-webui.env", []string{"RESILIO_WEBUI_LOGIN", "RESILIO_WEBUI_PASSWORD_HASH"}, "", "", true)
+		}
+		if host == "odin" {
+			add(persistent+"strata-api-key", []string{"STRATA_API_KEY"}, "", "\n", false)
 		}
 	case "restic":
 	default:

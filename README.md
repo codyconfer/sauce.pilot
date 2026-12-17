@@ -16,7 +16,7 @@ From a local checkout of this CLI, use `go install .` instead. `clone` checks ou
 
 ## Select a machine
 
-Run this on the machine you intend to configure. Pass `tyr`, `odin`, or `vanir`:
+Run this on the machine you intend to configure. Pass `odin`, `vanir`, or `tyr` (`x86_64-linux` only; Tyr includes the Grafana Labs device-trust module for authorized devices):
 
 ```sh
 sudo "$(command -v sauce.pilot)" install odin
@@ -28,14 +28,14 @@ On a standard non-flake install, the command preserves the original `/etc/nixos/
 
 If you already manage `/etc/nixos/flake.nix`, the CLI won't take it over. Instead, keep your local configuration and add `sauce.nixosModules.<machine>` to its module list as shown in the [upstream setup guide](https://github.com/codyconfer/sauce.nix#minimal-install-then-profiles).
 
-Review user/account settings, drivers, desktop and remote access before switching. Follow the upstream instructions for the selected machine and provision its secrets if needed. Build first and keep console or recovery access before switching:
+Before switching, review the hardware, desktop, and login settings. The built-in modules select `codyconfer` as the managed user, and Odin and Vanir include upstream SSH public keys for that user. If this is your own deployment, set `sauce.system.user` in `configuration.local.nix` and override `users.users.<your-user>.openssh.authorizedKeys.keys` with `lib.mkForce [ "<your SSH public key>" ]` after adding `lib` to the module arguments. Verify that only intended keys and accounts have access. Provision the selected machine's secrets, build first, and keep console or recovery access before switching:
 
 ```sh
 sudo nixos-rebuild build --flake path:/etc/nixos#local
 sudo nixos-rebuild switch --flake path:/etc/nixos#local
 ```
 
-The local flake lock pins the Sauce checkout. After updating a trusted checkout, update the Sauce input with `sudo nix flake update sauce --flake path:/etc/nixos`, then build again.
+The local flake lock pins the Sauce checkout. After updating a trusted checkout, update the Sauce input with `sudo nix flake update sauce --flake path:/etc/nixos`, then build again. If you use upstream's `sauce` and `update` shell helpers, set `SAUCE_NIX_HOST=local`; they normally target the hostname.
 
 ## Provision secrets
 
@@ -52,10 +52,17 @@ The [template](setup.env.template) documents all the fields. Write values litera
 | Target | Supported credentials |
 | --- | --- |
 | `tyr` | Fleet and Kolide enrollment secrets |
-| `odin`, `vanir` | A code-server credential (prefer the Argon2 hash), Resilio login, and Resilio password hash |
-| `remote` | One code-server credential for another remote-profile host |
+| `odin` | Code-server credential (prefer the Argon2 hash), Resilio login and password hash, and Strata API key |
+| `vanir` | Resilio login and password hash (stock Vanir does not run code-server) |
+| `remote` | Code-server credential for a host using the default devbox path |
 | `restic` | Restic password; provider variables are optional |
 
 Fill only the credentials you want to provision. Blank or whitespace-only values are skipped. A destination with no populated fields is left untouched, even with `--replace`. If all fields are blank, nothing is written and the input is kept. Use at most one code-server credential. Services may still need all their credentials to start (for example, Resilio needs both fields).
 
-Any target can include Restic credentials. Files written under `/run/secrets` are cleared on reboot; reprovision them as needed. Outputs are root-owned with mode `0600`. `--replace` replaces an entire destination file, so include every field you want to keep in a shared file such as the Resilio or Restic provider env file. On failure the command doesn't intentionally remove the input, but some destinations may already have been written. On success it unlinks the populated input (not secure erasure) and does not restart any services. Keep your master copy in a password manager.
+After rotating Odin's Strata API key, restart `docker-strata.service` so the container reads the new file. For a custom Vanir with code-server enabled at the default path, provision it separately using `remote`.
+
+Any target can include Restic credentials. Backups still need `sauce.system.backup.enable`, a repository, and `sauce.system.backup.environmentFile` if you use provider variables. Files written under `/run/secrets` are cleared on reboot; reprovision them as needed. Outputs are root-owned with mode `0600`. `--replace` replaces an entire destination file, so include every field you want to keep in a shared file such as the Resilio or Restic provider env file. On failure the command doesn't intentionally remove the input, but some destinations may already have been written. On success it unlinks the populated input (not secure erasure) and does not restart any services. Keep your master copy in a password manager.
+
+## Compatibility check
+
+With Nix available, run `SAUCE_PILOT_TEST_REPO=/path/to/trusted/sauce.nix go test -run '^TestNixUpstream$' -v`. The test evaluates the generated configurations and checks their secret paths against the supplied checkout without activating NixOS.

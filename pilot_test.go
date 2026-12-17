@@ -85,7 +85,7 @@ func TestInstallMachine(t *testing.T) {
 	original := `{ ... }: { imports = [ ./hardware-configuration.nix ]; system.stateVersion = "25.11"; }`
 	writeFixture(t, config, original, 0o640)
 	writeFixture(t, filepath.Join(repo, "flake.nix"), "{}", 0o644)
-	for _, machine := range []string{"tyr", "odin"} {
+	for _, machine := range []string{"vanir", "odin"} {
 		writeFixture(t, filepath.Join(repo, "machines", machine+".nix"), "{}", 0o644)
 	}
 	for _, machine := range []string{"../tyr", "missing"} {
@@ -95,14 +95,14 @@ func TestInstallMachine(t *testing.T) {
 		assertFile(t, config, original, 0o640)
 	}
 	writeFixture(t, flake, "{ # user-managed\n}", 0o644)
-	if err := installMachine(dir, repo, "tyr"); err == nil {
+	if err := installMachine(dir, repo, "vanir"); err == nil {
 		t.Fatal("accepted existing flake")
 	}
 	assertFile(t, flake, "{ # user-managed\n}", 0o644)
 	if err := os.Remove(flake); err != nil {
 		t.Fatal(err)
 	}
-	for _, machine := range []string{"tyr", "tyr", "odin"} {
+	for _, machine := range []string{"vanir", "vanir", "odin"} {
 		if err := installMachine(dir, repo, machine); err != nil {
 			t.Fatal(err)
 		}
@@ -115,10 +115,24 @@ func TestInstallMachine(t *testing.T) {
 	}
 	edited := machineConfig("odin") + "# local edit\n"
 	writeFixture(t, config, edited, 0o640)
-	if err := installMachine(dir, repo, "tyr"); err == nil {
+	if err := installMachine(dir, repo, "vanir"); err == nil {
 		t.Fatal("accepted locally edited wrapper")
 	}
 	assertFile(t, config, edited, 0o640)
+}
+
+func TestMachineArchitecture(t *testing.T) {
+	if _, err := machineSystem("tyr", "arm64"); err == nil {
+		t.Fatal("accepted Tyr on ARM64")
+	}
+	for _, tc := range []struct{ machine, arch, system string }{
+		{"tyr", "amd64", "x86_64-linux"},
+		{"vanir", "arm64", "aarch64-linux"},
+	} {
+		if got, err := machineSystem(tc.machine, tc.arch); err != nil || got != tc.system {
+			t.Errorf("machineSystem(%q, %q) = %q, %v; want %q", tc.machine, tc.arch, got, err, tc.system)
+		}
+	}
 }
 
 func TestSecretsTemplateCommand(t *testing.T) {
@@ -145,8 +159,12 @@ func TestSecretPlans(t *testing.T) {
 			{"/var/lib/sauce/secrets/fleet-enroll-secret", "a=b # literal"}, {"/etc/kolide-k2/secret", "b"},
 		}},
 		{"remote", `CODE_SERVER_PASSWORD=a\b"c`, []secretFile{{"/run/secrets/sauce-code-server.env", `PASSWORD="a\\b\"c"` + "\n"}}},
-		{"odin", "CODE_SERVER_HASHED_PASSWORD=$fake$value\nRESILIO_WEBUI_LOGIN=user\nRESILIO_WEBUI_PASSWORD_HASH=hash", []secretFile{
+		{"odin", "CODE_SERVER_HASHED_PASSWORD=$fake$value\nRESILIO_WEBUI_LOGIN=user\nRESILIO_WEBUI_PASSWORD_HASH=hash\nSTRATA_API_KEY=fake-key", []secretFile{
 			{"/var/lib/sauce/secrets/code-server.env", "HASHED_PASSWORD=\"$fake$value\"\n"},
+			{"/var/lib/sauce/secrets/resilio-webui.env", "RESILIO_WEBUI_LOGIN=\"user\"\nRESILIO_WEBUI_PASSWORD_HASH=\"hash\"\n"},
+			{"/var/lib/sauce/secrets/strata-api-key", "fake-key\n"},
+		}},
+		{"vanir", "CODE_SERVER_PASSWORD=\nSTRATA_API_KEY=\nRESILIO_WEBUI_LOGIN=user\nRESILIO_WEBUI_PASSWORD_HASH=hash", []secretFile{
 			{"/var/lib/sauce/secrets/resilio-webui.env", "RESILIO_WEBUI_LOGIN=\"user\"\nRESILIO_WEBUI_PASSWORD_HASH=\"hash\"\n"},
 		}},
 		{"restic", "RESTIC_PASSWORD=keep\nRESTIC_ENV_Z=z\nRESTIC_ENV_A=a", []secretFile{
@@ -181,10 +199,14 @@ func TestSecretPlans(t *testing.T) {
 	for _, values := range []map[string]string{
 		{"CODE_SERVER_PASSWORD": "a", "CODE_SERVER_HASHED_PASSWORD": "b"},
 		{"CODE_SERVER_PASSWORD": "a", "FLEET_ENROLL_SECRET": "b"},
+		{"STRATA_API_KEY": "a"},
 	} {
 		if _, err := secretPlan("remote", values); err == nil {
 			t.Fatal("accepted invalid secret combination")
 		}
+	}
+	if _, err := secretPlan("vanir", map[string]string{"CODE_SERVER_PASSWORD": "a"}); err == nil {
+		t.Fatal("accepted unused code-server credential on Vanir")
 	}
 }
 
