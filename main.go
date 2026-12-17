@@ -36,7 +36,8 @@ func newRoot() *cobra.Command {
 			git.Stdout, git.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 			return cloneRepo(git, dest)
 		},
-	}, newSecretsCommand(), newInstallCommand())
+	})
+	root.AddCommand(newSecretsCommand(), newInstallCommand(), newGPGCommand())
 	return root
 }
 
@@ -74,16 +75,23 @@ func requireRoot() error {
 	return nil
 }
 
-// stageFile writes and syncs a temporary file on the destination filesystem.
-// The caller is responsible for removing it if it isn't renamed.
 func stageFile(target string, data []byte, mode os.FileMode) (string, error) {
+	return stageFileFrom(target, mode, func(f *os.File) error {
+		_, err := f.Write(data)
+		return err
+	})
+}
+
+// stageFileFrom writes and syncs a temporary file on the destination filesystem.
+// The caller is responsible for removing it if it isn't renamed.
+func stageFileFrom(target string, mode os.FileMode, write func(*os.File) error) (string, error) {
 	f, err := os.CreateTemp(filepath.Dir(target), ".sauce-pilot-*")
 	if err != nil {
 		return "", err
 	}
 	name := f.Name()
 	if err = f.Chmod(mode); err == nil {
-		_, err = f.Write(data)
+		err = write(f)
 	}
 	if err == nil {
 		err = f.Sync()

@@ -63,6 +63,19 @@ After rotating Odin's Strata API key, restart `docker-strata.service` so the con
 
 Any target can include Restic credentials. Backups still need `sauce.system.backup.enable`, a repository, and `sauce.system.backup.environmentFile` if you use provider variables. Files written under `/run/secrets` are cleared on reboot; reprovision them as needed. Outputs are root-owned with mode `0600`. `--replace` replaces an entire destination file, so include every field you want to keep in a shared file such as the Resilio or Restic provider env file. On failure the command doesn't intentionally remove the input, but some destinations may already have been written. On success it unlinks the populated input (not secure erasure) and does not restart any services. Keep your master copy in a password manager.
 
+## Export and import GPG keys
+
+Install GnuPG (`gpg`) and run these commands as your normal user, not with `sudo`. They use your usual keyring (`GNUPGHOME` if set). Get the full fingerprint with `gpg --list-keys --fingerprint`.
+
+```sh
+FINGERPRINT=YOUR_FULL_FINGERPRINT
+sauce.pilot gpg export "$FINGERPRINT" public.asc
+sauce.pilot gpg export "$FINGERPRINT" private.asc --secret
+sauce.pilot gpg import private.asc  # imports public or private keys
+```
+
+Exports are ASCII-armored, created with mode `0600`, and never overwrite an existing file. Public export is the default. Keep private exports out of Git and the Nix store; move them using encrypted storage. GnuPG may prompt for a passphrase, and private key material held only on a hardware token cannot be backed up this way. Import keeps the source file and does not restore ownertrust.
+
 ## Compatibility check
 
 With Nix available, run `SAUCE_PILOT_TEST_REPO=/path/to/trusted/sauce.nix go test -run '^TestNixUpstream$' -v`. The test evaluates the generated configurations and checks their secret paths against the supplied checkout without activating NixOS.
